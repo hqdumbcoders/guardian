@@ -9,6 +9,7 @@ services:
     environment:
       ERDTREE_URL: ${ERDTREE_URL}
       GLADOS_URL: ${GLADOS_URL}
+      ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8000/health"]
       interval: 5s

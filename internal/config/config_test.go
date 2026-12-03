@@ -5,9 +5,12 @@ import (
 	"testing"
 )
 
+const secret = "guardian-test-access-token-secret"
+
 func TestLoadConfig(t *testing.T) {
 	t.Setenv("ERDTREE_URL", "http://erdtree:8001")
 	t.Setenv("GLADOS_URL", "http://glados:8002")
+	t.Setenv("ACCESS_TOKEN_SECRET", secret)
 	erdtreeURL := os.Getenv("ERDTREE_URL")
 	gladosURL := os.Getenv("GLADOS_URL")
 
@@ -23,6 +26,10 @@ func TestLoadConfig(t *testing.T) {
 
 	if conf.GladosURL != gladosURL {
 		t.Errorf("expected: %s, received: %s", gladosURL, conf.GladosURL)
+	}
+
+	if conf.AccessTokenSecret != secret {
+		t.Errorf("expected: %s, received: %s", secret, conf.AccessTokenSecret)
 	}
 }
 
@@ -62,4 +69,21 @@ func TestLoadConfigWithoutErdtreeURL(t *testing.T) {
 	if conf.GladosURL != "" {
 		t.Errorf("expected: %s, received: %s", "", conf.GladosURL)
 	}
+}
+
+func TestLoadConfigWithoutAccessTokenSecret(t *testing.T) {
+	t.Setenv("ERDTREE_URL", "http://erdtree:8001")
+	t.Setenv("GLADOS_URL", "http://glados:8002")
+	t.Setenv("ACCESS_TOKEN_SECRET", "")
+
+	_, err := LoadConfig()
+
+	if err == nil {
+		t.Fatalf("expected an error, received nil")
+	}
+
+	if err.Error() != "ACCESS_TOKEN_SECRET is empty" {
+		t.Errorf("expected: %s, received: %s", "ACCESS_TOKEN_SECRET is empty", err)
+	}
+
 }
