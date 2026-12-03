@@ -95,7 +95,7 @@ func newRouter(cfg config.Config) (*http.ServeMux, error) {
 	mux.Handle("PATCH /api/v1/slots/{slot_id}", erdtreeProxy)
 	mux.Handle("DELETE /api/v1/slots/{slot_id}", erdtreeProxy)
 
-	mux.Handle("POST /api/v1/bookings", auth.Middleware(erdtreeProxy))
+	mux.Handle("POST /api/v1/bookings", auth.Middleware(erdtreeProxy, cfg.AccessTokenSecret))
 	mux.Handle("GET /api/v1/bookings/{id}", erdtreeProxy)
 	mux.Handle("DELETE /api/v1/bookings/{id}", erdtreeProxy)
 
