@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"hqdumbcoders/guardian/internal/auth"
 	"hqdumbcoders/guardian/internal/config"
 	"hqdumbcoders/guardian/internal/proxy"
 	"hqdumbcoders/guardian/internal/requestid"
@@ -94,7 +95,7 @@ func newRouter(cfg config.Config) (*http.ServeMux, error) {
 	mux.Handle("PATCH /api/v1/slots/{slot_id}", erdtreeProxy)
 	mux.Handle("DELETE /api/v1/slots/{slot_id}", erdtreeProxy)
 
-	mux.Handle("POST /api/v1/bookings", erdtreeProxy)
+	mux.Handle("POST /api/v1/bookings", auth.Middleware(erdtreeProxy))
 	mux.Handle("GET /api/v1/bookings/{id}", erdtreeProxy)
 	mux.Handle("DELETE /api/v1/bookings/{id}", erdtreeProxy)
 
