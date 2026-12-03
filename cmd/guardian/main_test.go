@@ -1114,6 +1114,87 @@ func TestNewRouterForwardsBookingCreation(t *testing.T) {
 
 }
 
+func TestNewRouterRejectsBookingCreationWithoutAccessToken(t *testing.T) {
+	var countPostReq atomic.Int32
+	erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+		countPostReq.Add(1)
+
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer erdtree.Close()
+
+	cfg := config.Config{
+		ErdtreeURL: erdtree.URL,
+		GladosURL:  "http://glados:8002",
+	}
+
+	router, err := newRouter(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/bookings",
+		strings.NewReader(`{"slot_id":42}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Errorf("expected: %d, received: %d", http.StatusUnauthorized, recorder.Code)
+	}
+
+	if countPostReq.Load() != 0 {
+		t.Errorf("ERDTREE received %d POST requests, want 0", countPostReq.Load())
+	}
+
+}
+
+func TestNewRouterRejectsBookingCreationWithInvalidAccessToken(t *testing.T) {
+	var countPostReq atomic.Int32
+	erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+		countPostReq.Add(1)
+
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer erdtree.Close()
+
+	cfg := config.Config{
+		ErdtreeURL: erdtree.URL,
+		GladosURL:  "http://glados:8002",
+	}
+
+	router, err := newRouter(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/bookings",
+		strings.NewReader(`{"slot_id":42}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer fake-token")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Errorf("expected: %d, received: %d", http.StatusUnauthorized, recorder.Code)
+	}
+
+	if countPostReq.Load() != 0 {
+		t.Errorf("ERDTREE received %d POST requests, want 0", countPostReq.Load())
+	}
+
+}
+
 func TestNewRouterDoesNotRetryBookingCreation(t *testing.T) {
 	var countPostReq atomic.Int32
 	erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
