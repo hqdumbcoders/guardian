@@ -74,30 +74,37 @@ func newRouter(cfg config.Config) (*http.ServeMux, error) {
 
 	mux := http.NewServeMux()
 
-	mux.Handle("POST /api/v1/users", gladosProxy)
-	mux.Handle("POST /api/v1/auth/login", gladosProxy)
-	mux.Handle("POST /api/v1/auth/logout", gladosProxy)
-	mux.Handle("POST /api/v1/auth/refresh", gladosProxy)
-	mux.Handle("GET /api/v1/users/{user_id}", gladosProxy)
-	mux.Handle("PATCH /api/v1/users/{user_id}", gladosProxy)
-	mux.Handle("DELETE /api/v1/users/{user_id}", gladosProxy)
+	handleProxy := func(pattern string, handler http.Handler) {
+		mux.Handle(pattern, auth.StripIdentityHeaders(handler))
+	}
+	handleProtectedProxy := func(pattern string, handler http.Handler) {
+		handleProxy(pattern, auth.Middleware(handler, cfg.AccessTokenSecret))
+	}
 
-	mux.Handle("POST /api/v1/products", erdtreeProxy)
-	mux.Handle("GET /api/v1/products", erdtreeProxy)
-	mux.Handle("GET /api/v1/products/{id}", erdtreeProxy)
-	mux.Handle("PUT /api/v1/products/{id}", erdtreeProxy)
-	mux.Handle("PATCH /api/v1/products/{id}", erdtreeProxy)
-	mux.Handle("DELETE /api/v1/products/{id}", erdtreeProxy)
+	handleProxy("POST /api/v1/users", gladosProxy)
+	handleProxy("POST /api/v1/auth/login", gladosProxy)
+	handleProtectedProxy("POST /api/v1/auth/logout", gladosProxy)
+	handleProxy("POST /api/v1/auth/refresh", gladosProxy)
+	handleProtectedProxy("GET /api/v1/users/{user_id}", gladosProxy)
+	handleProtectedProxy("PATCH /api/v1/users/{user_id}", gladosProxy)
+	handleProtectedProxy("DELETE /api/v1/users/{user_id}", gladosProxy)
 
-	mux.Handle("POST /api/v1/slots", erdtreeProxy)
-	mux.Handle("GET /api/v1/slots", erdtreeProxy)
-	mux.Handle("GET /api/v1/slots/{slot_id}", erdtreeProxy)
-	mux.Handle("PATCH /api/v1/slots/{slot_id}", erdtreeProxy)
-	mux.Handle("DELETE /api/v1/slots/{slot_id}", erdtreeProxy)
+	handleProtectedProxy("POST /api/v1/products", erdtreeProxy)
+	handleProtectedProxy("GET /api/v1/products", erdtreeProxy)
+	handleProtectedProxy("GET /api/v1/products/{id}", erdtreeProxy)
+	handleProtectedProxy("PUT /api/v1/products/{id}", erdtreeProxy)
+	handleProtectedProxy("PATCH /api/v1/products/{id}", erdtreeProxy)
+	handleProtectedProxy("DELETE /api/v1/products/{id}", erdtreeProxy)
 
-	mux.Handle("POST /api/v1/bookings", auth.Middleware(erdtreeProxy, cfg.AccessTokenSecret))
-	mux.Handle("GET /api/v1/bookings/{id}", erdtreeProxy)
-	mux.Handle("DELETE /api/v1/bookings/{id}", erdtreeProxy)
+	handleProtectedProxy("POST /api/v1/slots", erdtreeProxy)
+	handleProtectedProxy("GET /api/v1/slots", erdtreeProxy)
+	handleProtectedProxy("GET /api/v1/slots/{slot_id}", erdtreeProxy)
+	handleProtectedProxy("PATCH /api/v1/slots/{slot_id}", erdtreeProxy)
+	handleProtectedProxy("DELETE /api/v1/slots/{slot_id}", erdtreeProxy)
+
+	handleProtectedProxy("POST /api/v1/bookings", erdtreeProxy)
+	handleProtectedProxy("GET /api/v1/bookings/{id}", erdtreeProxy)
+	handleProtectedProxy("DELETE /api/v1/bookings/{id}", erdtreeProxy)
 
 	mux.HandleFunc("/health", healthHandler)
 	return mux, nil
