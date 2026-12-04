@@ -69,12 +69,12 @@ docker compose logs -f
 
 ## Configuration
 
-The application requires the following environment variables:
+Set the required environment variables before starting Guardian.
 
-Variable=Description 
-
-ERDTREE_URL=URL of the Erdtree Core service    
-GLADOS_URL=URL of the Glados Identity service 
+- `ERDTREE_URL` is the URL of the Erdtree Core service.
+- `GLADOS_URL` is the URL of the Glados Identity service.
+- `ACCESS_TOKEN_SECRET` is the shared secret Guardian uses to verify HS256 access
+  tokens. Set it to the same value as `AUTH_SECRET_KEY` in GLADOS.
 
 The `.env` file is used for local configuration 
 and must not be committed to the repository. 
@@ -137,7 +137,8 @@ go mod download
 go run ./cmd/guardian
 ```
 
-The application requires ERDTREE_URL and GLADOS_URL to be set when running locally
+Set `ERDTREE_URL`, `GLADOS_URL`, and `ACCESS_TOKEN_SECRET` before running Guardian
+locally.
 
 ## Development commands
 

@@ -2,10 +2,13 @@ package auth
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
 )
+
+var subjectUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 func Middleware(next http.Handler, secret string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -28,11 +31,44 @@ func Middleware(next http.Handler, secret string) http.Handler {
 			jwt.WithValidMethods([]string{"HS256"}),
 			jwt.WithExpirationRequired(),
 		)
+
 		if err != nil || !token.Valid {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		claims, ok := token.Claims.(jwt.MapClaims)
+		if !ok || claims["type"] != "access" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+
+		subject, err := token.Claims.GetSubject()
+		if err != nil || !subjectUUID.MatchString(subject) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+
+		role, roleOk := claims["role"].(string)
+		if !roleOk || (role != "master" && role != "client") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+
+		clone := r.Clone(r.Context())
+		clone.Header.Set("X-User-Id", subject)
+		clone.Header.Set("X-User-Role", role)
+
+		next.ServeHTTP(w, clone)
+	})
+}
+
+func StripIdentityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clone := r.Clone(r.Context())
+		clone.Header.Del("X-User-Id")
+		clone.Header.Del("X-User-Role")
+
+		next.ServeHTTP(w, clone)
 	})
 }
