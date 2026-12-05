@@ -295,7 +295,7 @@ func TestNewRouterInvalidErdtreeURL(t *testing.T) {
 func newTestAccessToken(t *testing.T, secret string) string {
 	t.Helper()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"exp":  time.Now().Add(15 * time.Minute).Unix(),
+		"exp":  time.Now().Add(8 * time.Minute).Unix(),
 		"sub":  "550e8400-e29b-41d4-a716-446655440000",
 		"role": "client",
 		"type": "access",
@@ -818,7 +818,7 @@ func TestNewRouterBookingRoutes(t *testing.T) {
 			}
 
 			token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-				"exp":  time.Now().Add(15 * time.Minute).Unix(),
+				"exp":  time.Now().Add(8 * time.Minute).Unix(),
 				"sub":  "550e8400-e29b-41d4-a716-446655440000",
 				"role": "client",
 				"type": "access",
@@ -1187,7 +1187,7 @@ func TestNewRouterForwardsBookingCreation(t *testing.T) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"exp":  time.Now().Add(15 * time.Minute).Unix(),
+		"exp":  time.Now().Add(8 * time.Minute).Unix(),
 		"sub":  wantID,
 		"role": wantRole,
 		"type": "access",
@@ -1359,7 +1359,10 @@ func TestNewRouterRejectsProtectedRoutesWithoutAccessToken(t *testing.T) {
 }
 
 func TestNewRouterRejectsBookingCreationWithInvalidAccessToken(t *testing.T) {
-	var countPostReq atomic.Int32
+	var (
+		countPostReq atomic.Int32
+		logBuffer    bytes.Buffer
+	)
 	erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		countPostReq.Add(1)
@@ -1375,7 +1378,7 @@ func TestNewRouterRejectsBookingCreationWithInvalidAccessToken(t *testing.T) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"exp":  time.Now().Add(15 * time.Minute).Unix(),
+		"exp":  time.Now().Add(8 * time.Minute).Unix(),
 		"sub":  "550e8400-e29b-41d4-a716-446655440000",
 		"role": "client",
 		"type": "access",
@@ -1400,7 +1403,15 @@ func TestNewRouterRejectsBookingCreationWithInvalidAccessToken(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+tokenJWT)
 	recorder := httptest.NewRecorder()
 
+	loger := log.Writer()
+	log.SetOutput(&logBuffer)
+	t.Cleanup(func() { log.SetOutput(loger) })
+
 	router.ServeHTTP(recorder, request)
+
+	if strings.Contains(logBuffer.String(), tokenJWT) {
+		t.Errorf("Authorization token leaked into Guardian logs")
+	}
 
 	if recorder.Code != http.StatusUnauthorized {
 		t.Errorf("expected: %d, received: %d", http.StatusUnauthorized, recorder.Code)
@@ -1546,7 +1557,7 @@ func TestNewRouterRejectsBookingCreationWithInvalidUserID(t *testing.T) {
 			}
 
 			claims := jwt.MapClaims{
-				"exp":  time.Now().Add(15 * time.Minute).Unix(),
+				"exp":  time.Now().Add(8 * time.Minute).Unix(),
 				"role": "client",
 				"type": "access",
 			}
@@ -1606,7 +1617,7 @@ func TestNewRouterRejectsBookingCreationWithInvalidRole(t *testing.T) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"exp":  time.Now().Add(15 * time.Minute).Unix(),
+		"exp":  time.Now().Add(8 * time.Minute).Unix(),
 		"sub":  "550e8400-e29b-41d4-a716-446655440000",
 		"role": "unknown",
 		"type": "access",
@@ -1685,7 +1696,7 @@ func TestNewRouterDoesNotRetryBookingCreation(t *testing.T) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"exp":  time.Now().Add(15 * time.Minute).Unix(),
+		"exp":  time.Now().Add(8 * time.Minute).Unix(),
 		"sub":  "550e8400-e29b-41d4-a716-446655440000",
 		"role": "client",
 		"type": "access",
