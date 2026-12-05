@@ -83,6 +83,28 @@ Use `example.env` as a template
 Guardian uses a fixed 5-second timeout for upstream response headers. The timer
 starts after Guardian finishes sending the request, including its body.
 
+## Authentication
+
+These endpoints are available without an access token.
+
+- `POST /api/v1/users`
+- `POST /api/v1/auth/login`
+- `POST /api/v1/auth/refresh`
+
+All other proxied routes require `Authorization: Bearer <access-token>`. Guardian
+verifies the HS256 signature, requires a valid `exp`, and checks that `type` is
+`access`, `sub` is a UUID, and `role` is `master` or `client`. Missing or invalid
+access tokens receive `401 Unauthorized` before the request is forwarded.
+
+Guardian removes client-supplied `X-User-Id` and `X-User-Role` headers before
+proxying. For authenticated requests, it sets them from the verified `sub` and
+`role` claims.
+
+GLADOS issues access tokens with an eight-minute lifetime.
+`POST /api/v1/auth/logout` requires a valid access token. GLADOS revokes the
+refresh token on logout. Guardian accepts issued access tokens until their `exp`,
+including after logout.
+
 ## Error responses
 
 These examples use NGINX on port `80` as in the quick start. If you run Guardian
