@@ -74,7 +74,7 @@ Set the required environment variables before starting Guardian.
 - `ERDTREE_URL` is the URL of the Erdtree Core service.
 - `GLADOS_URL` is the URL of the Glados Identity service.
 - `ACCESS_TOKEN_SECRET` is the shared secret Guardian uses to verify HS256 access
-  tokens. Set it to the same value as `AUTH_SECRET_KEY` in GLADOS.
+  tokens.
 
 The `.env` file is used for local configuration 
 and must not be committed to the repository. 
