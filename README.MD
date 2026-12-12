@@ -105,6 +105,38 @@ GLADOS issues access tokens with an eight-minute lifetime.
 refresh token on logout. Guardian accepts issued access tokens until their `exp`,
 including after logout.
 
+## Authorization
+
+Guardian applies the following role rules to ERDTREE routes after access-token
+verification, using the role from the verified JWT.
+
+| Method | Endpoint | Allowed roles |
+| --- | --- | --- |
+| POST | `/api/v1/products` | `master` |
+| GET | `/api/v1/products` | `master`, `client` |
+| GET | `/api/v1/products/{id}` | `master`, `client` |
+| PUT | `/api/v1/products/{id}` | `master` |
+| PATCH | `/api/v1/products/{id}` | `master` |
+| DELETE | `/api/v1/products/{id}` | `master` |
+| POST | `/api/v1/slots` | `master` |
+| GET | `/api/v1/slots` | `master`, `client` |
+| GET | `/api/v1/slots/{slot_id}` | `master`, `client` |
+| PATCH | `/api/v1/slots/{slot_id}` | `master` |
+| DELETE | `/api/v1/slots/{slot_id}` | `master` |
+| POST | `/api/v1/bookings` | `client` |
+| GET | `/api/v1/bookings/{id}` | `client` |
+| DELETE | `/api/v1/bookings/{id}` | `master`, `client` |
+
+For protected routes, access checks return the following statuses with an empty
+response body. The request ends at Guardian before an upstream call.
+
+- `401 Unauthorized` when the access token is missing or invalid.
+- `403 Forbidden` when the access token is valid and its role lacks permission
+  for the requested operation.
+
+ERDTREE is responsible for checking business permissions and resource ownership
+using the verified user identity forwarded by Guardian.
+
 ## Error responses
 
 These examples use NGINX on port `80` as in the quick start. If you run Guardian
