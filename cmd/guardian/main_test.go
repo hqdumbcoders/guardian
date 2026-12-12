@@ -292,12 +292,12 @@ func TestNewRouterInvalidErdtreeURL(t *testing.T) {
 
 }
 
-func newTestAccessToken(t *testing.T, secret string) string {
+func newTestAccessToken(t *testing.T, secret string, role string) string {
 	t.Helper()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"exp":  time.Now().Add(8 * time.Minute).Unix(),
 		"sub":  "550e8400-e29b-41d4-a716-446655440000",
-		"role": "client",
+		"role": role,
 		"type": "access",
 	})
 
@@ -307,6 +307,65 @@ func newTestAccessToken(t *testing.T, secret string) string {
 	}
 
 	return tokenJWT
+}
+
+func TestNewRouterAllowsProductAndSlotReadForBothRoles(t *testing.T) {
+	tests := []struct {
+		path string
+		role string
+	}{
+		{"/api/v1/products", "client"},
+		{"/api/v1/products/42", "client"},
+		{"/api/v1/slots", "client"},
+		{"/api/v1/slots/42", "client"},
+		{"/api/v1/products", "master"},
+		{"/api/v1/products/42", "master"},
+		{"/api/v1/slots", "master"},
+		{"/api/v1/slots/42", "master"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.path+"_"+tt.role, func(t *testing.T) {
+			var upstreamRequests atomic.Int32
+			erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+				upstreamRequests.Add(1)
+
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer erdtree.Close()
+
+			cfg := config.Config{
+				ErdtreeURL:        erdtree.URL,
+				GladosURL:         "http://glados:8002",
+				AccessTokenSecret: "guardian-test-access-token-secret",
+			}
+
+			router, err := newRouter(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			request := httptest.NewRequest(
+				http.MethodGet,
+				tt.path,
+				nil,
+			)
+			token := newTestAccessToken(t, cfg.AccessTokenSecret, tt.role)
+			request.Header.Set("Authorization", "Bearer "+token)
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != http.StatusOK {
+				t.Errorf("expected: %d, received: %d", http.StatusOK, recorder.Code)
+			}
+
+			if upstreamRequests.Load() != 1 {
+				t.Errorf("ERDTREE received %d requests, want 1", upstreamRequests.Load())
+			}
+		})
+	}
 }
 
 func TestNewRouterGetProductByID(t *testing.T) {
@@ -345,7 +404,7 @@ func TestNewRouterGetProductByID(t *testing.T) {
 		"/api/v1/products/42",
 		nil,
 	)
-	token := newTestAccessToken(t, cfg.AccessTokenSecret)
+	token := newTestAccessToken(t, cfg.AccessTokenSecret, "client")
 	request.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
 
@@ -456,7 +515,7 @@ func TestNewRouterCreateProduct(t *testing.T) {
 		"/api/v1/products",
 		strings.NewReader(`{"name":"Massage"}`),
 	)
-	token := newTestAccessToken(t, cfg.AccessTokenSecret)
+	token := newTestAccessToken(t, cfg.AccessTokenSecret, "master")
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
 
@@ -468,6 +527,62 @@ func TestNewRouterCreateProduct(t *testing.T) {
 		t.Errorf("expected: %d, received: %d", http.StatusCreated, recorder.Code)
 	}
 
+}
+
+func TestNewRouterRejectsProductMutationsForClient(t *testing.T) {
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/v1/products"},
+		{http.MethodPut, "/api/v1/products/42"},
+		{http.MethodPatch, "/api/v1/products/42"},
+		{http.MethodDelete, "/api/v1/products/42"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method, func(t *testing.T) {
+			var upstreamRequests atomic.Int32
+			erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+				upstreamRequests.Add(1)
+
+				w.WriteHeader(http.StatusCreated)
+			}))
+			defer erdtree.Close()
+
+			cfg := config.Config{
+				ErdtreeURL:        erdtree.URL,
+				GladosURL:         "http://glados:8002",
+				AccessTokenSecret: "guardian-test-access-token-secret",
+			}
+
+			router, err := newRouter(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			request := httptest.NewRequest(
+				tt.method,
+				tt.path,
+				nil,
+			)
+			token := newTestAccessToken(t, cfg.AccessTokenSecret, "client")
+			request.Header.Set("Authorization", "Bearer "+token)
+			request.Header.Set("X-User-Role", "master") // Attempt to override role to master
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != http.StatusForbidden {
+				t.Errorf("expected: %d, received: %d", http.StatusForbidden, recorder.Code)
+			}
+
+			if upstreamRequests.Load() != 0 {
+				t.Errorf("ERDTREE received %d requests, want 0", upstreamRequests.Load())
+			}
+		})
+	}
 }
 
 func TestNewRouterDeleteProduct(t *testing.T) {
@@ -500,7 +615,7 @@ func TestNewRouterDeleteProduct(t *testing.T) {
 		"/api/v1/products/42",
 		nil,
 	)
-	token := newTestAccessToken(t, cfg.AccessTokenSecret)
+	token := newTestAccessToken(t, cfg.AccessTokenSecret, "master")
 	request.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
 
@@ -570,7 +685,7 @@ func TestNewRouterUpdateProduct(t *testing.T) {
 				"/api/v1/products/42",
 				strings.NewReader(tt.body),
 			)
-			token := newTestAccessToken(t, cfg.AccessTokenSecret)
+			token := newTestAccessToken(t, cfg.AccessTokenSecret, "master")
 			request.Header.Set("Authorization", "Bearer "+token)
 			request.Header.Set("Content-Type", "application/json")
 			recorder := httptest.NewRecorder()
@@ -619,7 +734,7 @@ func TestNewRouterListSlots(t *testing.T) {
 		"/api/v1/slots?product_id=42",
 		nil,
 	)
-	token := newTestAccessToken(t, cfg.AccessTokenSecret)
+	token := newTestAccessToken(t, cfg.AccessTokenSecret, "client")
 	request.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
 
@@ -663,7 +778,7 @@ func TestNewRouterGetSlotByID(t *testing.T) {
 		"/api/v1/slots/42",
 		nil,
 	)
-	token := newTestAccessToken(t, cfg.AccessTokenSecret)
+	token := newTestAccessToken(t, cfg.AccessTokenSecret, "client")
 	request.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
 
@@ -711,7 +826,7 @@ func TestNewRouterCreateSlotsUpstreamError(t *testing.T) {
 		"/api/v1/slots",
 		strings.NewReader("{}"),
 	)
-	token := newTestAccessToken(t, cfg.AccessTokenSecret)
+	token := newTestAccessToken(t, cfg.AccessTokenSecret, "master")
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
@@ -766,7 +881,7 @@ func TestNewRouterSlotByIDMutations(t *testing.T) {
 				"/api/v1/slots/42",
 				nil,
 			)
-			token := newTestAccessToken(t, cfg.AccessTokenSecret)
+			token := newTestAccessToken(t, cfg.AccessTokenSecret, "master")
 			request.Header.Set("Authorization", "Bearer "+token)
 			recorder := httptest.NewRecorder()
 
@@ -784,19 +899,75 @@ func TestNewRouterSlotByIDMutations(t *testing.T) {
 	}
 }
 
-func TestNewRouterBookingRoutes(t *testing.T) {
+func TestNewRouterRejectsSlotMutationsForClient(t *testing.T) {
 	tests := []struct {
-		method     string
-		path       string
-		wantStatus int
+		method string
+		path   string
 	}{
-		{"POST", "/api/v1/bookings", http.StatusCreated},
-		{"GET", "/api/v1/bookings/42", http.StatusOK},
-		{"DELETE", "/api/v1/bookings/42", http.StatusNoContent},
+		{http.MethodPost, "/api/v1/slots"},
+		{http.MethodPatch, "/api/v1/slots/42"},
+		{http.MethodDelete, "/api/v1/slots/42"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.method, func(t *testing.T) {
+			var upstreamRequests atomic.Int32
+			erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+				upstreamRequests.Add(1)
+
+				w.WriteHeader(http.StatusCreated)
+			}))
+			defer erdtree.Close()
+
+			cfg := config.Config{
+				ErdtreeURL:        erdtree.URL,
+				GladosURL:         "http://glados:8002",
+				AccessTokenSecret: "guardian-test-access-token-secret",
+			}
+
+			router, err := newRouter(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			request := httptest.NewRequest(
+				tt.method,
+				tt.path,
+				nil,
+			)
+			token := newTestAccessToken(t, cfg.AccessTokenSecret, "client")
+			request.Header.Set("Authorization", "Bearer "+token)
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != http.StatusForbidden {
+				t.Errorf("expected: %d, received: %d", http.StatusForbidden, recorder.Code)
+			}
+
+			if upstreamRequests.Load() != 0 {
+				t.Errorf("ERDTREE received %d requests, want 0", upstreamRequests.Load())
+			}
+		})
+	}
+}
+
+func TestNewRouterBookingRoutes(t *testing.T) {
+	tests := []struct {
+		method     string
+		path       string
+		role       string
+		wantStatus int
+	}{
+		{"POST", "/api/v1/bookings", "client", http.StatusCreated},
+		{"GET", "/api/v1/bookings/42", "client", http.StatusOK},
+		{"DELETE", "/api/v1/bookings/42", "client", http.StatusNoContent},
+		{"DELETE", "/api/v1/bookings/42", "master", http.StatusNoContent},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method+"_"+tt.role, func(t *testing.T) {
 			erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != tt.method {
 					t.Errorf("expected %s, got %s", tt.method, r.Method)
@@ -817,18 +988,6 @@ func TestNewRouterBookingRoutes(t *testing.T) {
 				AccessTokenSecret: "guardian-test-access-token-secret",
 			}
 
-			token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-				"exp":  time.Now().Add(8 * time.Minute).Unix(),
-				"sub":  "550e8400-e29b-41d4-a716-446655440000",
-				"role": "client",
-				"type": "access",
-			})
-
-			tokenJWT, err := token.SignedString([]byte(cfg.AccessTokenSecret))
-			if err != nil {
-				t.Fatalf("failed to sign JWT: %v", err)
-			}
-
 			router, err := newRouter(cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -839,7 +998,8 @@ func TestNewRouterBookingRoutes(t *testing.T) {
 				tt.path,
 				nil,
 			)
-			request.Header.Set("Authorization", "Bearer "+tokenJWT)
+			token := newTestAccessToken(t, cfg.AccessTokenSecret, tt.role)
+			request.Header.Set("Authorization", "Bearer "+token)
 			recorder := httptest.NewRecorder()
 
 			router.ServeHTTP(recorder, request)
@@ -852,6 +1012,59 @@ func TestNewRouterBookingRoutes(t *testing.T) {
 				t.Errorf("expected X-Test-Upstream: erdtree, got %s", recorder.Result().Header.Get("X-Test-Upstream"))
 			}
 
+		})
+	}
+}
+
+func TestNewRouterRejectsBookingCreationAndReadForMaster(t *testing.T) {
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/v1/bookings"},
+		{http.MethodGet, "/api/v1/bookings/42"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method, func(t *testing.T) {
+			var upstreamRequests atomic.Int32
+			erdtree := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+				upstreamRequests.Add(1)
+
+				w.WriteHeader(http.StatusCreated)
+			}))
+			defer erdtree.Close()
+
+			cfg := config.Config{
+				ErdtreeURL:        erdtree.URL,
+				GladosURL:         "http://glados:8002",
+				AccessTokenSecret: "guardian-test-access-token-secret",
+			}
+
+			router, err := newRouter(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			request := httptest.NewRequest(
+				tt.method,
+				tt.path,
+				nil,
+			)
+			token := newTestAccessToken(t, cfg.AccessTokenSecret, "master")
+			request.Header.Set("Authorization", "Bearer "+token)
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != http.StatusForbidden {
+				t.Errorf("expected: %d, received: %d", http.StatusForbidden, recorder.Code)
+			}
+
+			if upstreamRequests.Load() != 0 {
+				t.Errorf("ERDTREE received %d requests, want 0", upstreamRequests.Load())
+			}
 		})
 	}
 }
@@ -915,7 +1128,7 @@ func TestNewRouterGladosPostRoutes(t *testing.T) {
 			)
 
 			if tt.name == "logout" {
-				token := newTestAccessToken(t, cfg.AccessTokenSecret)
+				token := newTestAccessToken(t, cfg.AccessTokenSecret, "client")
 				request.Header.Set("Authorization", "Bearer "+token)
 			}
 
@@ -984,7 +1197,7 @@ func TestNewRouterGladosUserRoutes(t *testing.T) {
 				tt.path,
 				nil,
 			)
-			token := newTestAccessToken(t, cfg.AccessTokenSecret)
+			token := newTestAccessToken(t, cfg.AccessTokenSecret, "client")
 			request.Header.Set("Authorization", "Bearer "+token)
 			recorder := httptest.NewRecorder()
 
@@ -1009,7 +1222,7 @@ func TestNewRouterForwardsAuthorization(t *testing.T) {
 	)
 
 	const secret = "guardian-test-access-token-secret"
-	token := newTestAccessToken(t, secret)
+	token := newTestAccessToken(t, secret, "client")
 	wantAuthorization := "Bearer " + token
 
 	glados := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

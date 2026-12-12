@@ -72,3 +72,15 @@ func StripIdentityHeaders(next http.Handler) http.Handler {
 		next.ServeHTTP(w, clone)
 	})
 }
+
+func RequireRole(next http.Handler, allowedRole string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		role := r.Header.Get("X-User-Role")
+		if role != allowedRole {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
