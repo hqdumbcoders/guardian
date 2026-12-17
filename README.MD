@@ -18,34 +18,65 @@ For local Go development
 
 ## Quick start
 
-Clone the repository and enter its directory:
+For local HTTPS, run these commands from a Linux or WSL shell with Docker
+Compose, OpenSSL, and curl available.
+
+Clone the repository and enter its directory.
 
 ```sh
 git clone https://github.com/hqdumbcoders/guardian.git
 cd guardian
 ```
 
-Create a local environment file from the example:
+Create a local environment file from the example.
 
 ```sh
 cp example.env .env
 ```
 
-Start the application and NGINX:
+The example values are enough to check `/health`. To use the proxied APIs, set
+the upstream URLs and access-token secret as described in
+[Configuration](#configuration).
+
+On the first run, generate a self-signed certificate and private key for
+`localhost`.
+
+```sh
+mkdir -m 700 certs &&
+openssl req -x509 -newkey rsa:2048 -noenc -days 30 \
+  -subj "/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+  -keyout certs/localhost.key \
+  -out certs/localhost.crt
+```
+
+The certificate is valid for 30 days. Keep `certs/localhost.key` on your machine.
+
+Start Guardian and NGINX.
 
 ```sh
 docker compose up --build -d
 ```
 
-Guardian will be available through NGINX on port `80`.
+NGINX publishes HTTP on `127.0.0.1:80` and HTTPS on `127.0.0.1:443`.
 
-Check application health:
+Check application health over HTTPS. Pass the local certificate to curl with
+`--cacert` so it can verify the connection.
 
 ```sh
-curl -i -X GET http://localhost/health
+curl -i --cacert certs/localhost.crt https://localhost/health
 ```
 
-A successful response returns `HTTP 200 OK`.
+A successful response returns `200 OK` with `OK` in the body.
+
+Check that HTTP redirects to HTTPS and preserves the path and query string.
+
+```sh
+curl -i 'http://localhost/health?mode=test'
+```
+
+Expect `308 Permanent Redirect` and the header
+`Location: https://localhost/health?mode=test`.
 
 Check container status:
 
@@ -139,32 +170,75 @@ using the verified user identity forwarded by Guardian.
 
 ## Error responses
 
-These examples use NGINX on port `80` as in the quick start. If you run Guardian
-with `make run`, use `http://localhost:8000` instead.
+These examples use local HTTPS through NGINX as set up in the quick start.
+To check routing directly with `make run`, use `http://localhost:8000` and omit
+`--cacert` in the routing examples.
 
 ```sh
 # Unknown route returns 404 Not Found.
-curl -i http://localhost/api/v1/unknown
+curl -i --cacert certs/localhost.crt https://localhost/api/v1/unknown
 
 # Unsupported method on a known route returns 405 Method Not Allowed.
-curl -i -X POST http://localhost/api/v1/products/42
+curl -i --cacert certs/localhost.crt -X POST https://localhost/api/v1/products/42
 ```
 
 The `405` response includes an `Allow` header listing the supported methods for
 that path.
 
-To reproduce upstream failures, send this request with `ERDTREE_URL` pointing
-to a test upstream.
+Run the upstream error examples on your local Compose stack. They temporarily
+override `GLADOS_URL` and use the login route, which is available without an
+access token.
+
+### 502 Bad Gateway
+
+Point Guardian at a closed port inside its own container to simulate a refused
+connection.
 
 ```sh
-curl -i http://localhost/api/v1/products/42
+GLADOS_URL=http://127.0.0.1:1 docker compose up -d --force-recreate guardian nginx
+
+curl -i --cacert certs/localhost.crt --max-time 10 \
+  -H 'Content-Type: application/json' --data '{}' \
+  https://localhost/api/v1/auth/login
 ```
 
-- `502 Bad Gateway` if the test upstream refuses the connection.
-- `504 Gateway Timeout` if the test upstream takes longer than 5 seconds to send
-  its response headers.
+Expect `502 Bad Gateway` with an empty body.
 
-Guardian returns an empty response body for both upstream errors.
+### 504 Gateway Timeout
+
+Start a temporary upstream on `guardian_default`, the network created by
+Compose in the quick start. It accepts a connection and holds it open for
+10 seconds without sending response headers.
+
+```sh
+docker run --rm -d --name guardian-slow-upstream \
+  --network guardian_default python:3-alpine python -c '
+import socket
+import time
+
+with socket.create_server(("0.0.0.0", 8002)) as server:
+    while True:
+        connection, _ = server.accept()
+        with connection:
+            time.sleep(10)
+'
+
+GLADOS_URL=http://guardian-slow-upstream:8002 \
+  docker compose up -d --force-recreate guardian nginx
+
+curl -i --cacert certs/localhost.crt --max-time 10 \
+  -H 'Content-Type: application/json' --data '{}' \
+  https://localhost/api/v1/auth/login
+```
+
+Expect `504 Gateway Timeout` with an empty body after about five seconds.
+
+Restore the local Compose configuration and stop the temporary upstream.
+
+```sh
+docker compose up -d --force-recreate guardian nginx
+docker stop guardian-slow-upstream
+```
 
 ## Development 
 
