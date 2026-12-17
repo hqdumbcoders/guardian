@@ -1,5 +1,6 @@
 _gitignore/
 .env
+/certs/
 *.log
 
 # artifacts from pprof tooling
